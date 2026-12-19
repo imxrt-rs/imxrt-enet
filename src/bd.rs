@@ -236,6 +236,17 @@ impl ReceiveSlices<'_> {
     pub(crate) fn next_token<'a>(&'a mut self, ready: crate::RxReady<'a>) -> Option<RxToken<'a>> {
         self.next_impl(|rxbd| !rxbd.is_empty(), ready)
     }
+
+    // Mark all descriptors empty, and reset software's ring pointer.
+    pub(crate) fn reset(&mut self) {
+        for descriptor in self.ring.iter() {
+            let wrap = descriptor.flags.load(Ordering::SeqCst) & rxbd::FLAGS_WRAP;
+            descriptor
+                .flags
+                .store(rxbd::FLAGS_EMPTY | wrap, Ordering::SeqCst);
+        }
+        self.index = 0;
+    }
 }
 
 impl<'a> TransmitSlices<'a> {
@@ -257,6 +268,16 @@ impl<'a> TransmitSlices<'a> {
 impl TransmitSlices<'_> {
     pub(crate) fn next_token<'a>(&'a mut self, ready: crate::TxReady<'a>) -> Option<TxToken<'a>> {
         self.next_impl(|txbd| !txbd.is_ready(), ready)
+    }
+
+    // Mark all descriptors empty, and reset software's ring pointer.
+    pub(crate) fn reset(&mut self) {
+        for descriptor in self.ring.iter() {
+            descriptor
+                .flags
+                .fetch_and(txbd::FLAGS_WRAP, Ordering::SeqCst);
+        }
+        self.index = 0;
     }
 }
 

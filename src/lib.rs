@@ -225,17 +225,6 @@ impl Enet {
         // Turn off all interrupts.
         ral::write_reg!(ral::enet, enet, EIMR, 0);
 
-        // The maximum receive buffer size includes four low bits of the register.
-        // The user's buffer needs to be a non-zero multiple of 16 to account for
-        // those extra bytes. We double-check this by asserting the requirement at
-        // compile time in the IoBuffer types and in ReceiveSlices::new.
-        debug_assert!(rx_ring.mtu() != 0 && rx_ring.mtu() & 0xF == 0);
-        ral::write_reg!(ral::enet, enet, MRBR, R_BUF_SIZE: (rx_ring.mtu() >> 4) as u32);
-
-        // Descriptor rings are pre-configured when the user acquires the slices.
-        ral::write_reg!(ral::enet, enet, TDSR, tx_ring.as_ptr() as _);
-        ral::write_reg!(ral::enet, enet, RDSR, rx_ring.as_ptr() as _);
-
         const SMI_MDC_FREQUENCY_HZ: u32 = 2_500_000;
         let mii_speed = source_clock_hz.div_ceil(2 * SMI_MDC_FREQUENCY_HZ) - 1;
         let hold_time = 10_u32.div_ceil(1_000_000_000 / source_clock_hz) - 1;
@@ -341,13 +330,56 @@ impl Enet {
     /// Enable (`true`) or disable (`false`) the MAC.
     ///
     /// A disabled MAC cannot receive or send frames. By default, the MAC is disabled,
-    /// and you'll need to enable it once you've completed driver configuration.
-    #[inline]
+    /// and you'll need to enable it once you've completed driver configuration. Any
+    /// transmit frames are queued for sending once the MAC is enabled.
+    ///
+    /// If you disable an enabled MAC, the driver discards pending transmit frames.
+    /// It also forgets received frames that haven't been copied out of the frame
+    /// buffers.
     pub fn enable_mac(&mut self, enable: bool) {
+        // TODO: A bus error automatically disables the MAC. If that happens,
+        // we should reset the rings. We don't expose the (interrupt) status
+        // bits, but we might want to make that the user's problem...?
+
+        let was_enabled = self.is_mac_enabled();
+        if enable && !was_enabled {
+            // See ECR[ETHEREN] documentation. "[...] the next time ETHEREN is set,
+            // the EIR interrupts must be cleared to zero [...]"
+            self.clear_events();
+            self.configure_rings();
+        }
+
         ral::modify_reg!(ral::enet, self.enet, ECR, ETHEREN: enable as u32);
+
         if enable {
             ral::write_reg!(ral::enet, self.enet, RDAR, RDAR: 1);
+            // If there are any pending TX frames in the ring, send those.
+            ral::write_reg!(ral::enet, self.enet, TDAR, TDAR: 1);
+        } else if was_enabled {
+            while self.is_mac_enabled() {}
+            self.tx_ring.reset();
+            self.rx_ring.reset();
         }
+    }
+
+    /// Clear all pending events.
+    fn clear_events(&self) {
+        // Reserved bits are expected to be written as zero.
+        ral::write_reg!(ral::enet, self.enet, EIR, 0xFFFF << 15);
+    }
+
+    // Set the ring configuration.
+    fn configure_rings(&mut self) {
+        // The maximum receive buffer size includes four low bits of the register.
+        // The user's buffer needs to be a non-zero multiple of 16 to account for
+        // those extra bytes. We double-check this by asserting the requirement at
+        // compile time in the IoBuffer types and in ReceiveSlices::new.
+        debug_assert!(self.rx_ring.mtu() != 0 && self.rx_ring.mtu() & 0xF == 0);
+        ral::write_reg!(ral::enet, self.enet, MRBR, R_BUF_SIZE: (self.rx_ring.mtu() >> 4) as u32);
+
+        // Descriptor rings are pre-configured when the user acquires the slices.
+        ral::write_reg!(ral::enet, self.enet, TDSR, self.tx_ring.as_ptr() as _);
+        ral::write_reg!(ral::enet, self.enet, RDSR, self.rx_ring.as_ptr() as _);
     }
 
     /// Indicates if the ENET MAC is (`true`) or is not (`false`) enabled.
