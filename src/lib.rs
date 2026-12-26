@@ -134,7 +134,7 @@ pub use mdio::miim::{Read as MiimRead, Write as MiimWrite};
 pub use smoltcp;
 
 /// Allows independent transmit and receive functions.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Duplex {
     /// Transmit and receive functions cannot overlap.

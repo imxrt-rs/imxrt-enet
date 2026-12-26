@@ -11,6 +11,8 @@ the frame limit.
 Fix a ring management defect that occurs if you enable, disable, then re-enable
 the MAC.
 
+Implement `PartialEq` and `Eq` for `Duplex`.
+
 ## 0.1.0 - 2026-03-22
 
 First release to crates.io. Supports
