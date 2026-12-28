@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.1 - 2026-12-28
+
 Expose the `TransmitSlices`, `ReceiveSlices`, and related data types through the
 public interface. Use these to control descriptor and data buffer allocations.
 

@@ -1,6 +1,6 @@
 [package]
 name = "imxrt-enet"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 description = "ENET driver for NXP's i.MX RT MCUs"
